@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bromelain treatment plant – guided 3D process</title>
+<style>
+:root{--ink:#16302b;--mute:#587069;--acc:#12805c;--amb:#d99a22;--bad:#c4452f;--line:#d3dfdb}
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#dfe8e4;color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+.card{background:rgba(255,255,255,.93);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 28px rgba(22,48,43,.12)}
+#top{position:fixed;left:16px;top:14px;padding:10px 16px}
+#top h1{font:700 19px/1.2 Georgia,serif;margin:0}#top p{margin:2px 0 0;color:var(--mute);font-size:13px}
+#hud{position:fixed;right:16px;top:14px;padding:10px 16px;text-align:right;min-width:150px}
+#hud b{font:700 30px Georgia,serif;color:var(--acc);display:block;line-height:1.1}#hud span{font-size:12px;color:var(--mute)}
+#bar{height:6px;background:var(--line);border-radius:3px;margin-top:6px;overflow:hidden}#bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .3s}
+#hud button{margin-top:8px;font-size:13px;padding:6px 10px}
+#card{position:fixed;left:16px;bottom:16px;width:min(450px,calc(100% - 32px));padding:16px 18px;max-height:52vh;overflow:auto}
+#dots{display:flex;gap:4px;margin-bottom:10px}#dots i{flex:1;height:5px;border-radius:3px;background:var(--line)}#dots i.on{background:var(--acc)}#dots i.cur{background:var(--amb)}
+h2{font:700 18px/1.3 Georgia,serif;margin:0 0 4px}p{margin:0 0 8px}
+.why{border-left:3px solid var(--acc);background:rgba(18,128,92,.08);padding:6px 12px;font-size:14px;margin:10px 0}
+.hint{border-left:3px solid var(--bad);background:rgba(196,69,47,.08);padding:6px 12px;font-size:14px;margin:8px 0}
+button{font:600 14px system-ui,sans-serif;border:0;border-radius:8px;padding:10px 15px;margin:3px 6px 3px 0;cursor:pointer;background:var(--acc);color:#fff}
+button.alt{background:#fff;color:var(--ink);border:1px solid var(--line)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--amb);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc)}.val{font:700 24px Georgia,serif;color:var(--acc)}
+table{width:100%;border-collapse:collapse;font-size:13px;margin:6px 0}td,th{border-bottom:1px solid var(--line);padding:6px 4px;text-align:left;vertical-align:top}th{color:var(--mute)}
+.tag{position:fixed;left:0;top:0;pointer-events:none;background:#fff;border:1px solid var(--line);border-radius:99px;padding:2px 10px 2px 3px;font-size:12px;font-weight:600;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.12);will-change:transform}
+.tag em{display:inline-block;width:20px;height:20px;border-radius:50%;background:var(--acc);color:#fff;font-style:normal;text-align:center;line-height:20px;margin-right:6px}
+@media(max-width:700px){#top p{display:none}#card{max-height:46vh;left:8px;bottom:8px;width:calc(100% - 16px)}#hud{padding:8px 12px}}
+</style></head><body>
+<canvas id="c" aria-label="3D bromelain wastewater treatment plant. Drag to rotate."></canvas>
+<div id="top" class="card"><h1>Bromelain treatment plant</h1><p>Pineapple peel enzyme clears dairy wastewater, step by step</p></div>
+<div id="hud" class="card"><span>Turbidity</span><b id="ntu">–</b><span id="clk">Drag to rotate</span><div id="bar"><i id="barI"></i></div><button class="alt" id="ov">Full plant view</button></div>
+<div id="card" class="card"><div id="dots"></div><div id="step"></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+/* Edit these with your measured values */
+const RAW=850,BEST=10,MAXR=.93,ALUM=60;
+const $=id=>document.getElementById(id);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0xdfe8e4);scene.fog=new THREE.Fog(0xdfe8e4,30,70);
+const cam=new THREE.PerspectiveCamera(42,1,.1,120);
+const rd=new THREE.WebGLRenderer({canvas:$('c'),antialias:true});rd.setPixelRatio(Math.min(devicePixelRatio,2));
+scene.add(new THREE.HemisphereLight(0xffffff,0x9fb3ab,1));
+const dl=new THREE.DirectionalLight(0xffffff,.7);dl.position.set(6,12,8);scene.add(dl);
+const world=new THREE.Group();scene.add(world);
+const M=(c,o)=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.6},o||{}));
+const white=M(0xf6f8f7),steel=M(0xa9b6b8,{metalness:.5,roughness:.4}),dark=M(0x33433f);
+const glass=M(0xcfe8f0,{transparent:true,opacity:.2,roughness:.1,side:THREE.DoubleSide,depthWrite:false});
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(90,50),M(0xf3f6f3));floor.rotation.x=-Math.PI/2;world.add(floor);
+function cyl(r,h,m,p,x,y,z,o){const q=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,36,1,!!o),m);q.position.set(x,y,z);p.add(q);return q}
+function box(w,h,d,m,p,x,y,z){const q=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);q.position.set(x,y,z);p.add(q);return q}
+function liq(p,r,h,x,y,z,c){const g=new THREE.CylinderGeometry(r,r,h,36);g.translate(0,h/2,0);const q=new THREE.Mesh(g,M(c,{transparent:true,opacity:.9,depthWrite:false}));q.position.set(x,y,z);q.scale.y=.001;p.add(q);return q}
+function tank(x,z,r,h){const g=new THREE.Group();g.position.set(x,0,z);world.add(g);cyl(r+.1,.2,white,g,0,.1,0);cyl(r,h,glass,g,0,h/2+.2,0,1);return g}
+const MILK=0xece4cf;
+/* units */
+const rawG=tank(-9,0,2,3.6),mixG=tank(-2.5,0,1.5,3.2),clG=tank(4,0,2.8,1.3),cleanG=tank(9.8,2.4,1.1,2.2);
+const L={raw:liq(rawG,1.95,3.3,0,.2,0,MILK),mix:liq(mixG,1.45,2.9,0,.2,0,MILK),clar:liq(clG,2.75,1.1,0,.2,0,MILK),clean:liq(cleanG,1.05,2,0,.2,0,0x9ad4ea)};
+const F={raw:1,mix:0,clar:0,clean:0,comp:0,crude:0,pulp:0};
+/* mixer paddle */
+const paddle=new THREE.Group();paddle.position.set(0,2.4,0);mixG.add(paddle);
+cyl(.05,3.6,steel,paddle,0,0,0);[-1,1].forEach(s=>box(.9,.5,.07,steel,paddle,s*.5,-1,0));box(.6,.5,.6,dark,mixG,0,4.2,0);
+/* clarifier scraper */
+const scr=new THREE.Group();clG.add(scr);box(2.6,.06,.12,steel,scr,1.3,.45,0);cyl(.12,1.5,steel,clG,0,.9,0);box(5.8,.1,.25,dark,clG,0,1.7,0);
+const sludge=cyl(2.6,1,M(0xf3e3b5,{roughness:1}),clG,0,.2,0);sludge.scale.y=.001;
+/* prep line */
+const pulG=new THREE.Group();pulG.position.set(-8.5,0,-5);world.add(pulG);
+cyl(.8,1.3,glass,pulG,0,.7,0,1);box(1.8,.2,1.8,dark,pulG,0,.1,0);
+const cone=new THREE.Mesh(new THREE.CylinderGeometry(.9,.4,.7,20,1,true),M(0x5c6b68,{side:THREE.DoubleSide}));cone.position.y=1.65;pulG.add(cone);
+L.pulp=liq(pulG,.75,1.1,0,.2,0,0xc9d46a);
+const blade=box(1.3,.05,.12,steel,pulG,0,.5,0);
+const peels=[];for(let i=0;i<9;i++){const p=box(.2,.06,.32,M(0xc9a227),pulG,0,3,0);p.visible=false;peels.push(p)}
+const fil=new THREE.Group();fil.position.set(-6,.9,-5);world.add(fil);
+const mesh=new THREE.Mesh(new THREE.CylinderGeometry(.6,.6,2,16,6,true),M(0x6b8782,{wireframe:true}));mesh.rotation.z=Math.PI/2;fil.add(mesh);
+box(2.4,.2,1.3,dark,world,-6,.1,-5);
+const crG=tank(-3.5,-5,.9,1.7);L.crude=liq(crG,.85,1.4,0,.2,0,0xe0a02f);
+const bin=new THREE.Group();bin.position.set(9.8,0,-2.6);world.add(bin);box(2.3,1.5,2.3,M(0x9c7a4d,{transparent:true,opacity:.28,depthWrite:false}),bin,0,.8,0);
+const comp=box(2.1,1.3,2.1,M(0x5b4026),bin,0,.15,0);comp.geometry.translate(0,.65,0);comp.scale.y=.001;
+/* pipes */
+const pipes={};
+function pipe(k,pts,col){const c=new THREE.CatmullRomCurve3(pts.map(p=>new THREE.Vector3(...p)));world.add(new THREE.Mesh(new THREE.TubeGeometry(c,40,.09,8),M(0x8fa19d,{metalness:.4})));
+ const d=[];for(let i=0;i<9;i++){const q=new THREE.Mesh(new THREE.SphereGeometry(.15,8,8),new THREE.MeshBasicMaterial({color:col}));q.visible=false;world.add(q);d.push(q)}
+ pipes[k]={c,d,t:0}}
+pipe('p1',[[-7.6,.8,-5],[-7.1,.9,-5],[-6.9,.9,-5]],0xc9d46a);pipe('p2',[[-5.1,.9,-5],[-4.6,.9,-5],[-4.35,1,-5]],0xe0a02f);
+pipe('A',[[-7,1.4,0],[-5,1.4,0],[-3.9,1.4,0]],0xd8ceae);
+pipe('B',[[-3.5,2.1,-5],[-3.5,4.4,-4],[-2.5,4.6,-1],[-2.5,3.9,0]],0xe0a02f);
+pipe('C',[[-1,1.1,0],[.2,1.1,0],[1.3,1.1,0]],0xd8ceae);
+pipe('D',[[6.8,.8,0],[8.5,.8,1],[9.7,1.2,2.4]],0x6fc3e6);
+pipe('E',[[4,.25,-2.7],[7,.3,-2.6],[8.7,.4,-2.6]],0xd9c58d);
+function flow(k,s){pipes[k].t=s}
+/* suspensions */
+function mkS(g,R,y0,y1,N){const pos=new Float32Array(N*3),v=[];for(let i=0;i<N;i++){const a=Math.random()*6.28,r=Math.sqrt(Math.random())*R;pos[i*3]=Math.cos(a)*r;pos[i*3+1]=y0+Math.random()*(y1-y0);pos[i*3+2]=Math.sin(a)*r;v.push({ph:Math.random()*9,rk:i/N,fy:Math.random()*.12,s:false})}
+ const gm=new THREE.BufferGeometry();gm.setAttribute('position',new THREE.BufferAttribute(pos,3));const mt=new THREE.PointsMaterial({color:0xffffff,size:.06,transparent:true,opacity:.95,depthWrite:false});const pts=new THREE.Points(gm,mt);pts.visible=false;g.add(pts);return{pos,v,g:gm.attributes.position,pts,mt,N,y0,y1}}
+const sM=mkS(mixG,1.35,.4,3,420),sC=mkS(clG,2.6,.35,1.25,520);
+let tt=0;
+function updS(s,dt,k,sp,rem,fl){if(!s.pts.visible)return;const{pos,v}=s;for(let i=0;i<s.N;i++){const a=v[i];let x=pos[i*3],y=pos[i*3+1],z=pos[i*3+2];
+ if(a.s||(rem>0&&sp>0&&a.rk<rem*sp*1.05)){y-=dt*(1+a.ph*.1);const f=s.y0-.05+fl+a.fy;if(y<=f){y=f;a.s=true}}
+ else{const r=Math.hypot(x,z),an=Math.atan2(z,x)+dt*k*(.5+a.ph*.06);x=Math.cos(an)*r;z=Math.sin(an)*r;y+=Math.sin(tt*(k+1)+a.ph)*.003*(1+k);y=Math.min(s.y1,Math.max(s.y0+.1,y))}
+ pos[i*3]=x;pos[i*3+1]=y;pos[i*3+2]=z}s.g.needsUpdate=true}
+function resetS(s){s.v.forEach(a=>a.s=false);for(let i=0;i<s.N;i++)s.pos[i*3+1]=s.y0+.1+Math.random()*(s.y1-s.y0-.1);s.g.needsUpdate=true}
+/* labels */
+const tags=[[ 'Pulper',[-8.5,2.4,-5],1],['Rotary mesh filter',[-6,2,-5],2],['Crude bromelain',[-3.5,2.6,-5],3],['Raw effluent tank',[-9,4.3,0],4],['Flocculation tank',[-2.5,4.2,0],5],['Gravity clarifier',[4,2.3,0],6],['Clean water',[9.8,3.2,2.4],7],['Compost',[9.8,2.3,-2.6],8]].map(t=>{const e=document.createElement('div');e.className='tag';e.innerHTML=`<em>${t[2]}</em>${t[0]}`;document.body.appendChild(e);return{e,p:new THREE.Vector3(...t[1])}});
+/* state */
+let S=0,done=false,dose=BEST,settle=12,mode='idle',spin=0,flocs=false,settling=false,sp=0,rem=0,turb=null,hint='',peelT=-1,pulpT=0,filT=0,slT=0,ovw=false,cb=[];
+const doseF=d=>Math.exp(-Math.pow(d-BEST,2)/32),timeF=t=>(1-Math.exp(-t/4))*(t>16?.95:1);
+const b=(l,f,c)=>{cb.push(f);return `<button class="${c||''}" onclick="cb[${cb.length-1}]()">${l}</button>`};
+const sl=(id,mn,mx,v,u,fn)=>`<div class="val" id="${id}v">${v} ${u}</div><input type="range" min="${mn}" max="${mx}" value="${v}" aria-label="${id}" oninput="${fn}(+this.value);$('${id}v').textContent=this.value+' ${u}'">`;
+const setDose=v=>dose=v,setSettle=v=>settle=v;
+const FOC=[[-8.5,-5,10],[-5.5,-5,11],[-9,0,12],[-4.5,-1,14],[-2.5,0,10],[-2.5,0,10],[4,0,13],[3,0,22]],OV=[.5,-1.2,26];
+const hintHtml=()=>hint?`<div class="hint">${hint}</div>`:'';
+const steps=[
+{t:'Pulp the pineapple peel',d:'Add 3 scoops of fresh peel to the pulper. It grinds the peel into a wet pulp.',why:'Peel and core hold the most bromelain, and they are normally thrown away.',ui:()=>b('Add peel and pulp',()=>{peelT=0;F.pulp=1;setTimeout(fin,2600)})},
+{t:'Filter the crude bromelain',d:'Run the pulp through the rotary mesh filter. The liquid goes to the crude bromelain tank.',why:'Removing fibre keeps the extract from adding cloudiness of its own.',ui:()=>b('Start the filter',()=>{filT=3;flow('p1',3);flow('p2',3);F.pulp=0;F.crude=1;setTimeout(fin,3200)})},
+{t:'Measure the raw effluent',d:'Read the turbidity of the untreated dairy wastewater.',why:'This is your starting point. Every later reading is compared with it.',ui:()=>b('Measure turbidity',()=>{turb=RAW;fin()})},
+{t:'Pump and dose',d:'Pump the effluent into the flocculation tank, then choose how much crude bromelain to add (% of volume).',why:'Too little cannot bind enough particles. Too much adds protein that can hold particles apart again.',ui:()=>sl('dose',2,20,dose,'% v/v','setDose')+b('Pump and add extract',()=>{flow('A',2.5);F.mix=1;F.raw=.35;sM.pts.visible=true;setTimeout(()=>{flow('B',2.5);F.crude=Math.max(.15,1-dose/25)},2600);setTimeout(fin,5300)})},
+{t:'Rapid mix',d:'Pick the stirring speed for the first minute after dosing.',why:'Fast mixing spreads the extract through the whole tank before particles start to bind.',ui:()=>hintHtml()+b('Fast stir',()=>stir(1,'fast'))+b('Slow stir',()=>stir(1,'slow'),'alt')},
+{t:'Slow mix',d:'Pick the stirring speed for the next several minutes.',why:'Gentle mixing lets particles meet and grow into flocs without tearing them apart.',ui:()=>hintHtml()+b('Fast stir',()=>stir(2,'fast'),'alt')+b('Slow stir',()=>stir(2,'slow'))},
+{t:'Settle in the clarifier',d:'Choose the settling time. The water moves to the gravity clarifier and the flocs sink.',why:'Heavy flocs sink into a curd. A short wait leaves flocs still floating.',ui:()=>sl('settle',2,20,settle,'min','setSettle')+b('Transfer and settle',()=>{rem=MAXR*doseF(dose)*timeF(settle);flow('C',2.2);F.mix=0;F.clar=1;mode='idle';spin=0;setTimeout(()=>{sM.pts.visible=false;sC.pts.visible=true;sC.mt.size=sM.mt.size;sC.mt.color.copy(sM.mt.color);settling=true;sp=0},2300)})},
+{t:'Recover the two outputs',d:'Send the clear water to its tank and the curd to the compost bin.',why:'Bromelain curd is mostly protein and fat, so it can be composted. Alum sludge holds aluminium and cannot.',ui:()=>{if(!done)return b('Send to outputs',()=>{flow('D',3);flow('E',3);F.clean=1;F.comp=1;F.clar=.15;slT=1;setTimeout(fin,3200)});const n=Math.round(RAW*(1-rem));return `<p>Your run cleared the water from ${RAW} to <b>${n} NTU</b>.</p><table><tr><th></th><th>Bromelain</th><th>Alum</th></tr><tr><td>Turbidity</td><td>${n} NTU</td><td>${ALUM} NTU*</td></tr><tr><td>Removed</td><td>${Math.round(rem*100)}%</td><td>${Math.round((1-ALUM/RAW)*100)}%*</td></tr><tr><td>Sludge</td><td>Compostable curd</td><td>Toxic aluminium sludge</td></tr></table><p style="font-size:12px;color:var(--mute)">*Illustrative. Replace with measured readings. Numbers here are a teaching model.</p>`+b('Try another dose',()=>go(3),'alt')+b('Start over',()=>go(0))}}
+];
+function fin(){done=true;render()}
+function stir(n,m){if(n==1&&m=='slow'){hint='Slow first leaves the extract unevenly spread. Mix fast first.';render();return}
+ if(n==2&&m=='fast'){hint='Fast stirring now would break the flocs apart. Stir slowly.';spin=9;setTimeout(()=>spin=m2(),1500);render();return}
+ hint='';mode=m;spin=m=='fast'?9:2;if(m=='slow')flocs=true;setTimeout(fin,2600);render()}
+const m2=()=>mode=='slow'?2:mode=='fast'?9:0;
+function go(n){
+ if(n<=3){settling=false;sp=0;rem=0;mode='idle';spin=0;slT=0;F.mix=0;F.clar=0;F.clean=0;F.comp=0;F.raw=1;sM.pts.visible=false;sC.pts.visible=false;resetS(sM);resetS(sC);flocs=false;[sM,sC].forEach(s=>{s.mt.size=.06;s.mt.color.set(0xffffff)});if(n<3)turb=null;else turb=RAW;if(n<=0){F.crude=0;F.pulp=0;peelT=-1}}
+ if(n==3)F.crude=Math.max(F.crude,.6);
+ S=n;done=false;hint='';render()}
+function render(){cb=[];const s=steps[S];
+ $('dots').innerHTML=steps.map((_,i)=>`<i class="${i<S?'on':i==S?'cur':''}"></i>`).join('');
+ let h=`<h2>Step ${S+1} of ${steps.length}: ${s.t}</h2>`;if(!(S==7&&done))h+=`<p>${s.d}</p>`;
+ if(!done||S==7)h+=s.ui();
+ if(done&&S<7)h+=`<div class="why"><b>Why this happens.</b> ${s.why}</div>`+b('Next step',()=>go(S+1));
+ if(S==7&&done)h+=`<div class="why"><b>Why it matters.</b> ${s.why}</div>`;
+ $('step').innerHTML=h}
+$('ov').onclick=()=>{ovw=!ovw;$('ov').textContent=ovw?'Follow the steps':'Full plant view'};
+/* camera */
+let yaw=.3,drag=false,lx=0,tx=-8.5,tz=-5,td=10,cv=$('c');
+cv.addEventListener('pointerdown',e=>{drag=true;lx=e.clientX;cv.setPointerCapture(e.pointerId)});cv.addEventListener('pointerup',()=>drag=false);
+cv.addEventListener('pointermove',e=>{if(drag){yaw-=(e.clientX-lx)*.006;yaw=Math.max(-1.2,Math.min(1.2,yaw));lx=e.clientX}});
+function size(){rd.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}addEventListener('resize',size);size();
+const col=new THREE.Color(),clear=new THREE.Color(0xa8d8e8),milk=new THREE.Color(MILK);
+function paint(m,f){col.copy(clear).lerp(milk,f);m.material.color.copy(col);m.material.opacity=.3+.6*f}
+const clock=new THREE.Clock();
+function loop(){const dt=Math.min(clock.getDelta(),.05);tt+=dt;
+ const f=FOC[S],tg=ovw?OV:f,asp=innerWidth/innerHeight,dz=tg[2]*(asp<1?1.7:1);
+ tx+=(tg[0]-tx)*.05;tz+=(tg[1]-tz)*.05;td+=(dz-td)*.05;
+ cam.position.set(tx+Math.sin(yaw)*td,td*.5+1,tz+Math.cos(yaw)*td);cam.lookAt(tx,1.2,tz);
+ paddle.rotation.y+=spin*dt;scr.rotation.y+=(settling?.5:.15)*dt;mesh.rotation.x+=(filT>0?3:0)*dt;if(filT>0)filT-=dt;
+ blade.rotation.y+=(pulpT>0?14:0)*dt;if(pulpT>0)pulpT-=dt;
+ if(peelT>=0){peelT+=dt;peels.forEach((p,i)=>{p.visible=peelT<2.2;p.position.set(Math.sin(i*2)*.3,Math.max(1.1,3.2-(peelT-i*.08)*2),Math.cos(i*3)*.3);p.rotation.y=i+peelT*3});if(peelT>1.2&&peelT<2.4)pulpT=.2}
+ for(const k in L){const m=L[k],t=Math.max(.001,F[k]);m.scale.y+=(t-m.scale.y)*.04}
+ comp.scale.y+=(Math.max(.001,F.comp)-comp.scale.y)*.04;
+ for(const k in pipes){const p=pipes[k];if(p.t>0){p.t-=dt;p.d.forEach((q,i)=>{q.visible=true;q.position.copy(p.c.getPoint((tt*.45+i/9)%1))})}else p.d.forEach(q=>q.visible=false)}
+ if(settling){sp=Math.min(1,sp+dt/7);if(sp>=1){settling=false;fin()}$('clk').textContent='Settling: '+(sp*settle).toFixed(1)+' min'}
+ if(sp>0)turb=RAW*(1-rem*sp);
+ const sh=slT?0:rem*sp*.6;sludge.scale.y+=(Math.max(.001,sh)-sludge.scale.y)*.05;sludge.position.y=.2+sludge.scale.y/2;
+ const fl=Math.max(.001,sludge.scale.y)*.9;
+ if(flocs&&sM.mt.size<.1){sM.mt.size+=dt*.04;sM.mt.color.lerp(new THREE.Color(0xf4e7c0),.02)}
+ updS(sM,dt,mode=='fast'?3:mode=='slow'?.7:.3,0,0,0);updS(sC,dt,.15,sp,rem,fl);
+ if(turb!=null){const q=Math.max(0,Math.min(1,turb/RAW));paint(L.mix,q);paint(L.clar,q);paint(L.clean,q);sM.mt.opacity=sC.mt.opacity=.25+.7*q;$('ntu').textContent=Math.round(turb)+' NTU';$('barI').style.width=(q*100)+'%'}
+ tags.forEach(t=>{const v=t.p.clone().project(cam);const vis=v.z<1;t.e.style.transform=`translate(${(v.x*.5+.5)*innerWidth}px,${(-v.y*.5+.5)*innerHeight}px) translate(-50%,-100%)`;t.e.style.display=vis?'block':'none'});
+ rd.render(scene,cam);requestAnimationFrame(loop)}
+render();loop();
+</script></body></html>
